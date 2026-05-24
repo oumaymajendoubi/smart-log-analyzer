@@ -1,1 +1,144 @@
- 
+import streamlit as st
+import pandas as pd
+import joblib
+import plotly.express as px
+import sys
+sys.path.append(".")
+from data.parse_logs import parse_logs
+
+# -----------------------------------------------
+# CONFIG DE LA PAGE
+# -----------------------------------------------
+st.set_page_config(
+    page_title="Smart Log Analyzer",
+    page_icon="🔍",
+    layout="wide"
+)
+
+# -----------------------------------------------
+# TITRE
+# -----------------------------------------------
+st.title("🔍 Smart Log Analyzer")
+st.markdown("Analyse intelligente de fichiers logs avec détection automatique des erreurs.")
+st.divider()
+
+# -----------------------------------------------
+# SIDEBAR — Upload du fichier
+# -----------------------------------------------
+st.sidebar.title("⚙️ Configuration")
+uploaded_file = st.sidebar.file_uploader("📂 Charge ton fichier .log", type=["log", "txt"])
+level_filter = st.sidebar.multiselect(
+    "Filtrer par niveau",
+    options=["INFO", "WARNING", "ERROR"],
+    default=["INFO", "WARNING", "ERROR"]
+)
+
+# -----------------------------------------------
+# CHARGEMENT DES DONNÉES
+# -----------------------------------------------
+if uploaded_file is not None:
+    # Sauvegarder le fichier uploadé temporairement
+    with open("data/uploaded.log", "wb") as f:
+        f.write(uploaded_file.read())
+    df = parse_logs("data/uploaded.log")
+else:
+    # Utiliser le fichier par défaut
+    df = parse_logs("data/app.log")
+    st.sidebar.info("💡 Fichier par défaut chargé : app.log")
+
+# Appliquer le filtre niveau
+df = df[df["level"].isin(level_filter)]
+
+if df.empty:
+    st.warning("⚠️ Aucun niveau sélectionné — coche au moins un filtre dans le menu de gauche.")
+    st.stop()
+
+# -----------------------------------------------
+# CHARGER LE MODÈLE ML
+# -----------------------------------------------
+model = joblib.load("model/log_classifier.pkl")
+vectorizer = joblib.load("model/vectorizer.pkl")
+
+# Prédire la catégorie pour chaque ligne
+X = vectorizer.transform(df["message"])
+df["category"] = model.predict(X)
+
+# -----------------------------------------------
+# KPIs — MÉTRIQUES EN HAUT
+# -----------------------------------------------
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric("📄 Total lignes", len(df))
+col2.metric("🚨 Erreurs", len(df[df["level"] == "ERROR"]))
+col3.metric("⚠️ Warnings", len(df[df["level"] == "WARNING"]))
+col4.metric("✅ Infos", len(df[df["level"] == "INFO"]))
+
+st.divider()
+
+# -----------------------------------------------
+# GRAPHIQUES
+# -----------------------------------------------
+col_left, col_right = st.columns(2)
+
+with col_left:
+    st.subheader("📊 Répartition par niveau")
+    fig1 = px.pie(
+        df,
+        names="level",
+        color="level",
+        color_discrete_map={
+            "ERROR": "#EF4444",
+            "WARNING": "#F59E0B",
+            "INFO": "#3B82F6"
+        }
+    )
+    st.plotly_chart(fig1, use_container_width=True)
+
+with col_right:
+    st.subheader("🏷️ Catégories détectées par ML")
+    fig2 = px.bar(
+        df["category"].value_counts().reset_index(),
+        x="category",
+        y="count",
+        color="category"
+    )
+    st.plotly_chart(fig2, use_container_width=True)
+
+# Timeline
+st.subheader("📈 Timeline des logs")
+timeline = df.groupby(["date", "level"]).size().reset_index(name="count")
+fig3 = px.line(
+    timeline,
+    x="date",
+    y="count",
+    color="level",
+    color_discrete_map={
+        "ERROR": "#EF4444",
+        "WARNING": "#F59E0B",
+        "INFO": "#3B82F6"
+    }
+)
+st.plotly_chart(fig3, use_container_width=True)
+
+st.divider()
+
+# -----------------------------------------------
+# ALERTE SI TROP D'ERREURS
+# -----------------------------------------------
+nb_errors = len(df[df["level"] == "ERROR"])
+if nb_errors > 50:
+    st.error(f"🚨 ALERTE : {nb_errors} erreurs détectées — inspection recommandée !")
+elif nb_errors > 20:
+    st.warning(f"⚠️ Attention : {nb_errors} erreurs détectées.")
+else:
+    st.success(f"✅ Tout semble normal : seulement {nb_errors} erreurs.")
+
+# -----------------------------------------------
+# TABLEAU COMPLET
+# -----------------------------------------------
+st.subheader("📋 Logs détaillés")
+st.dataframe(
+    df[["datetime", "level", "category", "message"]],
+    use_container_width=True,
+    height=400
+)
