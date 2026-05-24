@@ -125,7 +125,11 @@ st.divider()
 # -----------------------------------------------
 # ALERTE SI TROP D'ERREURS
 # -----------------------------------------------
+from email_alert import send_alert
+
 nb_errors = len(df[df["level"] == "ERROR"])
+top_errors = df[df["level"] == "ERROR"]["message"].value_counts().head(3)
+
 if nb_errors > 50:
     st.error(f"🚨 ALERTE : {nb_errors} erreurs détectées — inspection recommandée !")
 elif nb_errors > 20:
@@ -133,6 +137,30 @@ elif nb_errors > 20:
 else:
     st.success(f"✅ Tout semble normal : seulement {nb_errors} erreurs.")
 
+# Formulaire email dans la sidebar
+st.sidebar.divider()
+st.sidebar.subheader("📧 Alertes Email")
+
+sender_email    = st.sidebar.text_input("Ton email Gmail")
+sender_password = st.sidebar.text_input("uuwz luzh bvso mrny", type="password")
+receiver_email  = st.sidebar.text_input("Email destinataire")
+
+if st.sidebar.button("📤 Envoyer alerte"):
+    if sender_email and sender_password and receiver_email:
+        with st.spinner("Envoi en cours..."):
+            result = send_alert(
+                sender_email,
+                sender_password,
+                receiver_email,
+                nb_errors,
+                top_errors
+            )
+        if result is True:
+            st.sidebar.success("✅ Email envoyé !")
+        else:
+            st.sidebar.error(f"❌ Erreur : {result}")
+    else:
+        st.sidebar.warning("Remplis tous les champs.")
 # -----------------------------------------------
 # TABLEAU COMPLET
 # -----------------------------------------------
